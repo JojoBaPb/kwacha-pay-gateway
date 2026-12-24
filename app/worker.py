@@ -5,6 +5,7 @@ Every few seconds it:
 1. submits payments still in "created" (the provider was down, or the API restarted)
 2. polls pending payments whose callback never came
 3. (simulator mode) lets the simulated provider send its callbacks
+4. delivers webhooks to merchants (with retries)
 
 Run as many copies as you like: each payment is locked while it's being worked on.
 """
@@ -19,7 +20,7 @@ from datetime import timedelta
 import httpx
 from sqlalchemy import select
 
-from app import clock, collection, models, payments
+from app import clock, collection, models, payments, webhooks
 from app.config import settings
 from app.database import SessionLocal, engine
 from app.observability import setup_logging
@@ -51,7 +52,10 @@ async def fail_unsubmittable(public_id: str) -> None:
             await db.commit()
 
 
-async def run_cycle(post_callback: Callable[[str, dict], Awaitable[None]] | None = None) -> dict:
+async def run_cycle(
+    post_callback: Callable[[str, dict], Awaitable[None]] | None = None,
+    post_webhook: webhooks.Post | None = None,
+) -> dict:
     """One round of work. Returns counters (handy for tests and logs)."""
     done = {"submitted": 0, "given_up": 0, "polled": 0, "callbacks": 0}
 
@@ -74,6 +78,11 @@ async def run_cycle(post_callback: Callable[[str, dict], Awaitable[None]] | None
     if settings.provider_mode == "simulator" and post_callback is not None:
         done["callbacks"] = await simulator.send_due_callbacks(post_callback)
 
+    # 4. Deliver webhooks to merchants
+    if post_webhook is not None:
+        for name, count in (await webhooks.deliver_due(post_webhook)).items():
+            done[f"webhooks_{name}"] = count
+
     return done
 
 
@@ -86,10 +95,14 @@ async def main() -> None:
         async def post_callback(url: str, body: dict) -> None:
             await http.post(url, json=body)
 
+        async def post_webhook(url: str, headers: dict, body: str) -> int:
+            response = await http.post(url, headers=headers, content=body)
+            return response.status_code
+
         try:
             while True:
                 try:
-                    done = await run_cycle(post_callback)
+                    done = await run_cycle(post_callback, post_webhook)
                     if any(done.values()):
                         log.info("Worker cycle: %s", done)
                 except Exception:

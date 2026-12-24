@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import models, security
+from app import models, outbox, security
 from app.money import Money
 from app.phones import Msisdn
 
@@ -44,6 +44,7 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
 FINAL_STATES = {state for state, nexts in ALLOWED_TRANSITIONS.items() if not nexts}
 
 SUPPORTED_PROVIDERS = {"mtn", "airtel", "zamtel"}
+WEBHOOK_STATES = {PENDING, SUCCEEDED, FAILED, EXPIRED}  # Merchants get a webhook for these
 
 
 class InvalidTransition(ValueError):
@@ -77,6 +78,26 @@ def transition(payment: models.Payment, to_status: str, reason: str | None = Non
         payment.failure_reason = reason
     if to_status in FINAL_STATES:
         payment.completed_at = datetime.now(UTC)
+
+    # 4. Queue the webhook in the same transaction (transactional outbox)
+    if to_status in WEBHOOK_STATES:
+        outbox.queue(payment, f"payment.{to_status}", webhook_data(payment))
+
+
+def webhook_data(payment: models.Payment) -> dict:
+    """What a merchant receives about a payment (no phone number: data minimisation)."""
+    return {
+        "id": payment.public_id,
+        "status": payment.status,
+        "amount": payment.amount_ngwee,
+        "fee": payment.fee_ngwee,
+        "net": payment.amount_ngwee - payment.fee_ngwee,
+        "currency": payment.currency,
+        "reference": payment.merchant_reference,
+        "provider": payment.provider,
+        "failure_reason": payment.failure_reason,
+        "provider_receipt": payment.provider_receipt,
+    }
 
 
 # -------------------------------

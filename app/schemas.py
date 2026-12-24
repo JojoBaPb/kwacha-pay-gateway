@@ -119,3 +119,44 @@ class PaymentOut(BaseModel):
                 for e in payment.events
             ],
         )
+
+
+# -------------------------------
+# Webhooks
+# -------------------------------
+
+
+class WebhookEndpointIn(BaseModel):
+    url: str = Field(..., max_length=500, examples=["https://shop.example.com/kwacha-webhooks"])
+
+
+class WebhookEndpointCreated(BaseModel):
+    url: str
+    secret: str = Field(..., description="whsec_... Used to verify our signatures. Shown once.")
+
+
+class WebhookEndpointOut(BaseModel):
+    url: str | None
+    secret_hint: str | None
+
+
+class WebhookEventOut(BaseModel):
+    id: str
+    type: str
+    status: str
+    attempts: int
+    last_error: str | None
+    created_at: datetime
+    delivered_at: datetime | None
+
+    @classmethod
+    def from_event(cls, event) -> "WebhookEventOut":
+        return cls(
+            id=event.public_id,
+            type=event.type,
+            status=event.status,
+            attempts=event.attempts,
+            last_error=event.last_error,
+            created_at=event.created_at,
+            delivered_at=event.delivered_at,
+        )

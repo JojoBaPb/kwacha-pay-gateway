@@ -112,7 +112,18 @@ async def test_merchants_cannot_see_each_others_payments(client, auth):
 
 
 def new_payment(status=payments.CREATED) -> models.Payment:
-    return models.Payment(status=status, events=[])
+    """A payment that only lives in memory (enough to exercise the state machine)."""
+    return models.Payment(
+        public_id="pay_test",
+        merchant_id=1,
+        amount_ngwee=10_000,
+        fee_ngwee=250,
+        currency="ZMW",
+        merchant_reference="ORDER-1",
+        provider="mtn",
+        status=status,
+        events=[],
+    )
 
 
 def test_the_happy_path():

@@ -16,6 +16,7 @@ A mobile-money payment gateway for Zambian merchants, built with FastAPI and Pos
 - 📒 **Double-entry ledger** – Every money movement is a balanced journal entry. Entries are append-only and can never be booked twice.
 - 🚦 **Payment state machine** – `created → pending → succeeded / failed / expired`. One function is the only way to change a status, and every change is recorded as an event.
 - ✅ **Verify, don't trust** – MTN callbacks aren't signed, so a callback only triggers a status check with the provider. A forged "SUCCESSFUL" callback changes nothing.
+- 📬 **Signed webhooks via a transactional outbox** – Events are saved in the same transaction as the change, signed with the Standard Webhooks scheme (`webhook-id`, `webhook-timestamp`, `webhook-signature`), retried with backoff for ~2 days, then dead-lettered and resendable. Webhook URLs are checked against SSRF.
 - ⏱ **Worker** – Retries submissions when a provider is down, polls payments whose callback got lost, and expires prompts after MTN's 5-minute approval window.
 - 📲 **Provider simulator + MTN MoMo adapter** – A built-in simulator that behaves like MTN's sandbox (approvals, rejections, timeouts, missing and duplicate callbacks), plus an MTN Collections adapter tested against a fake MTN.
 - 🔁 **Idempotency keys** – Creating a payment needs an `Idempotency-Key`. Retries replay the first answer, so a dropped connection can never charge a customer twice.

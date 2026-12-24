@@ -115,8 +115,8 @@ async def refresh_payment(public_id: str, provider: str | None = None) -> str | 
             return payment.status
 
         if answer.status == SUCCESSFUL:
-            payments.transition(payment, payments.SUCCEEDED, "provider confirmed")
             payment.provider_receipt = answer.financial_transaction_id
+            payments.transition(payment, payments.SUCCEEDED, "provider confirmed")
             await book_payment(db, payment)
         elif answer.status == FAILED:
             payments.transition(payment, payments.FAILED, answer.reason or "FAILED")

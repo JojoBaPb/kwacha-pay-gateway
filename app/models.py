@@ -10,7 +10,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, WriteOnlyMapped, mapped_column, relationship
 
 from app.database import Base
 
@@ -78,6 +78,8 @@ class Merchant(Base):
     email: Mapped[str] = mapped_column(String(254))
     status: Mapped[str] = mapped_column(String(20), server_default="active")  # active, suspended
     fee_basis_points: Mapped[int] = mapped_column(Integer)  # 250 = 2.5%
+    webhook_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    webhook_secret: Mapped[str | None] = mapped_column(String(100), nullable=True)  # whsec_...
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     api_keys: Mapped[list["ApiKey"]] = relationship(back_populates="merchant")
@@ -138,6 +140,9 @@ class Payment(Base):
     events: Mapped[list["PaymentEvent"]] = relationship(
         back_populates="payment", order_by="PaymentEvent.id", lazy="selectin"
     )
+    # Webhook events waiting to be sent; saved in the same transaction as the status change
+    # write_only: we only ever ADD events here, never load the whole list
+    outbox_events: WriteOnlyMapped["OutboxEvent"] = relationship()
 
 
 class PaymentEvent(Base):
@@ -200,3 +205,30 @@ class SimTransaction(Base):
     callbacks_to_send: Mapped[int] = mapped_column(Integer, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     decide_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+# -------------------------------
+# Webhook outbox
+# -------------------------------
+class OutboxEvent(Base):
+    """
+    A webhook waiting to be sent to a merchant (transactional outbox).
+    Written in the SAME transaction as the change it describes; the worker delivers it later.
+    """
+
+    __tablename__ = "outbox_events"
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(40), unique=True)  # evt_... (= webhook-id)
+    merchant_id: Mapped[int] = mapped_column(BigIntId, ForeignKey("merchants.id"), index=True)
+    payment_id: Mapped[int | None] = mapped_column(
+        BigIntId, ForeignKey("payments.id"), nullable=True, index=True
+    )
+    type: Mapped[str] = mapped_column(String(50))  # e.g. payment.succeeded
+    payload: Mapped[str] = mapped_column(Text)  # JSON body, exactly as it will be sent
+    status: Mapped[str] = mapped_column(String(20), server_default="pending", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
