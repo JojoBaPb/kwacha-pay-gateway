@@ -27,10 +27,25 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_json: bool = False
 
+    # -------------------------------
+    # Security
+    # -------------------------------
+    admin_token: str = "dev-admin-token"  # Protects /v1/admin (change in production)
+    secret_pepper: str = "dev-only-change-me"  # Mixed into every key fingerprint, never change it
+
+    # -------------------------------
+    # Merchants
+    # -------------------------------
+    default_fee_basis_points: int = 250  # 2.5% per successful payment
+
     def check_safe(self) -> None:
         """Refuses to start in production with development defaults."""
-        if self.environment == "production" and self.database_url.startswith("sqlite"):
+        if self.environment != "production":
+            return
+        if self.database_url.startswith("sqlite"):
             raise RuntimeError("Production must use PostgreSQL, not SQLite (set DATABASE_URL)")
+        if self.admin_token == "dev-admin-token" or self.secret_pepper == "dev-only-change-me":
+            raise RuntimeError("Set ADMIN_TOKEN and SECRET_PEPPER to real secrets in production")
 
 
 # Create a single, reusable instance of the settings

@@ -53,3 +53,38 @@ class Posting(Base):
     amount_ngwee: Mapped[int] = mapped_column(BigInteger)
 
     entry: Mapped[JournalEntry] = relationship(back_populates="postings")
+
+
+# -------------------------------
+# Merchants
+# -------------------------------
+class Merchant(Base):
+    """A business that collects payments through the gateway."""
+
+    __tablename__ = "merchants"
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(40), unique=True)  # e.g. "mer_3kV9xQ2..."
+    name: Mapped[str] = mapped_column(String(200))
+    email: Mapped[str] = mapped_column(String(254))
+    status: Mapped[str] = mapped_column(String(20), server_default="active")  # active, suspended
+    fee_basis_points: Mapped[int] = mapped_column(Integer)  # 250 = 2.5%
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    api_keys: Mapped[list["ApiKey"]] = relationship(back_populates="merchant")
+
+
+class ApiKey(Base):
+    """A merchant's API key. Only its fingerprint is stored, never the key itself."""
+
+    __tablename__ = "api_keys"
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(40), unique=True)  # e.g. "key_..."
+    merchant_id: Mapped[int] = mapped_column(BigIntId, ForeignKey("merchants.id"), index=True)
+    prefix: Mapped[str] = mapped_column(String(20))  # e.g. "kp_test_Ab3d" (safe to display)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)  # Looked up on every request
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    merchant: Mapped[Merchant] = relationship(back_populates="api_keys")

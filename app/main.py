@@ -7,6 +7,7 @@ from app.config import settings
 from app.database import engine
 from app.observability import observe_requests, setup_logging
 from app.observability import router as status_router
+from app.routes import admin, merchant
 
 setup_logging()
 
@@ -32,6 +33,8 @@ app = FastAPI(
 
 app.middleware("http")(observe_requests)
 app.include_router(status_router)
+app.include_router(admin.router)
+app.include_router(merchant.router)
 
 
 @app.get("/", tags=["status"])
