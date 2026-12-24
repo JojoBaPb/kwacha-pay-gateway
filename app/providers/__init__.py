@@ -2,8 +2,10 @@
 Mobile-money providers (MTN MoMo, Airtel Money, Zamtel Kwacha).
 
 Every provider looks the same to the rest of the gateway:
-    request_to_pay()  -> ask the customer's phone to approve a payment
-    get_status()      -> PENDING, SUCCESSFUL or FAILED (+ a reason)
+    request_to_pay()     -> ask the customer's phone to approve a payment
+    get_status()         -> PENDING, SUCCESSFUL or FAILED (+ a reason)
+    refund()             -> send (part of) a payment back to the customer
+    get_refund_status()  -> same statuses as get_status()
 
 The status words follow MTN's MoMo API, which the other adapters translate into.
 """
@@ -57,6 +59,18 @@ class MobileMoneyProvider(Protocol):
     ) -> None: ...
 
     async def get_status(self, reference_id: str) -> ProviderStatus: ...
+
+    async def refund(
+        self,
+        reference_id: str,
+        original_reference_id: str,
+        amount: Money,
+        payee: Msisdn,
+        external_id: str,
+        message: str,
+    ) -> None: ...
+
+    async def get_refund_status(self, reference_id: str) -> ProviderStatus: ...
 
 
 # -------------------------------

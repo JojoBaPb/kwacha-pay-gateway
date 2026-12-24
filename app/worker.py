@@ -5,7 +5,8 @@ Every few seconds it:
 1. submits payments still in "created" (the provider was down, or the API restarted)
 2. polls pending payments whose callback never came
 3. (simulator mode) lets the simulated provider send its callbacks
-4. delivers webhooks to merchants (with retries)
+4. submits and polls refunds
+5. delivers webhooks to merchants (with retries)
 
 Run as many copies as you like: each payment is locked while it's being worked on.
 """
@@ -20,7 +21,7 @@ from datetime import timedelta
 import httpx
 from sqlalchemy import select
 
-from app import clock, collection, models, payments, webhooks
+from app import clock, collection, models, payments, refunds, webhooks
 from app.config import settings
 from app.database import SessionLocal, engine
 from app.observability import setup_logging
@@ -31,16 +32,21 @@ log = logging.getLogger(__name__)
 POLL_AFTER = timedelta(seconds=10)  # Give the callback a chance before polling
 
 
-async def _payment_ids(status: str, older_than: timedelta, column) -> list[str]:
+async def _ids(model, status: str, older_than: timedelta, column) -> list[str]:
+    """Public IDs of payments or refunds in `status` whose `column` is older than `older_than`."""
     cutoff = clock.utcnow() - older_than
     async with SessionLocal() as db:
         rows = await db.scalars(
-            select(models.Payment.public_id)
-            .where(models.Payment.status == status, column <= cutoff)
-            .order_by(models.Payment.id)
+            select(model.public_id)
+            .where(model.status == status, column <= cutoff)
+            .order_by(model.id)
             .limit(100)
         )
         return list(rows)
+
+
+async def _payment_ids(status: str, older_than: timedelta, column) -> list[str]:
+    return await _ids(models.Payment, status, older_than, column)
 
 
 async def fail_unsubmittable(public_id: str) -> None:
@@ -74,11 +80,26 @@ async def run_cycle(
         await collection.refresh_payment(public_id)
         done["polled"] += 1
 
-    # 3. Simulated provider sends its callbacks
+    # 3. Refunds: submit, give up on ones that can't be sent, poll the rest
+    for public_id in await _ids(
+        models.Refund, refunds.CREATED, timedelta(0), models.Refund.created_at
+    ):
+        await refunds.submit_refund(public_id)
+    for public_id in await _ids(
+        models.Refund, refunds.CREATED, collection.APPROVAL_WINDOW, models.Refund.created_at
+    ):
+        await refunds.fail_unsubmittable(public_id)
+    for public_id in await _ids(
+        models.Refund, refunds.PENDING, timedelta(0), models.Refund.submitted_at
+    ):
+        await refunds.refresh_refund(public_id)
+        done["refunds_polled"] = done.get("refunds_polled", 0) + 1
+
+    # 4. Simulated provider sends its callbacks
     if settings.provider_mode == "simulator" and post_callback is not None:
         done["callbacks"] = await simulator.send_due_callbacks(post_callback)
 
-    # 4. Deliver webhooks to merchants
+    # 5. Deliver webhooks to merchants
     if post_webhook is not None:
         for name, count in (await webhooks.deliver_due(post_webhook)).items():
             done[f"webhooks_{name}"] = count

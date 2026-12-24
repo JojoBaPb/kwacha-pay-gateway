@@ -107,6 +107,23 @@ class MtnMomoProvider:
             raise ProviderUnavailable(f"Unexpected MTN status: {status!r}")
         return ProviderStatus(status, data.get("reason"), data.get("financialTransactionId"))
 
+    async def refund(
+        self,
+        reference_id: str,
+        original_reference_id: str,
+        amount: Money,
+        payee: Msisdn,
+        external_id: str,
+        message: str,
+    ) -> None:
+        # MTN refunds go through the separate Disbursement product (its own subscription
+        # key and token): POST /disbursement/v1_0/refund with referenceIdToRefund.
+        # Not built yet, so refunds in mtn_sandbox mode fail clearly instead of guessing.
+        raise ProviderRejected("Refunds through MTN's Disbursement API are not implemented yet")
+
+    async def get_refund_status(self, reference_id: str) -> ProviderStatus:
+        raise ProviderRejected("Refunds through MTN's Disbursement API are not implemented yet")
+
     # -------------------------------
     # Helpers
     # -------------------------------

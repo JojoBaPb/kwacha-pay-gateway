@@ -1,15 +1,17 @@
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
-from app import collection, idempotency, models, payments, schemas
+from app import collection, idempotency, models, payments, refunds, schemas
 from app.auth import current_merchant
 from app.database import get_db_session
 from app.money import Money
 from app.phones import PhoneNumberError, parse_msisdn
 
 router = APIRouter(prefix="/v1/payments", tags=["payments"])
+refund_router = APIRouter(prefix="/v1/refunds", tags=["refunds"])
 
 
 @router.post("", response_model=schemas.PaymentOut, status_code=201)
@@ -86,3 +88,61 @@ async def list_payments(
     """The merchant's payments, newest first."""
     found = await payments.list_payments(db, merchant, status_filter, limit)
     return [schemas.PaymentOut.from_payment(p) for p in found]
+
+
+# -------------------------------
+# Refunds
+# -------------------------------
+@router.post("/{payment_id}/refunds", response_model=schemas.RefundOut, status_code=201)
+async def create_refund(
+    payment_id: str,
+    payload: schemas.RefundCreate,
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+    merchant: models.Merchant = Depends(current_merchant),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Refunds all or part of a succeeded payment. Requires an Idempotency-Key."""
+
+    async def operation() -> tuple[int, dict]:
+        payment = await payments.get_payment(db, merchant, payment_id)
+        if payment is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Payment not found")
+        amount = Money(payload.amount) if payload.amount is not None else None
+        try:
+            refund = await refunds.create_refund(db, merchant, payment, amount, payload.reason)
+        except refunds.RefundRejected as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from None
+        except refunds.RefundConflict as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, detail=f"{exc}. Please retry.") from None
+        return 201, schemas.RefundOut.from_refund(refund).model_dump(mode="json")
+
+    outcome = await idempotency.run_once(
+        db,
+        merchant.id,
+        idempotency_key,
+        idempotency.fingerprint_request(
+            "POST", f"/v1/payments/{payment_id}/refunds", payload.model_dump()
+        ),
+        operation,
+    )
+    headers = {"Idempotent-Replayed": "true"} if outcome.replayed else {}
+    submit = BackgroundTask(refunds.submit_refund, outcome.body["id"])
+    return JSONResponse(
+        outcome.body, status_code=outcome.status_code, headers=headers, background=submit
+    )
+
+
+@refund_router.get("/{refund_id}", response_model=schemas.RefundOut)
+async def get_refund(
+    refund_id: str,
+    merchant: models.Merchant = Depends(current_merchant),
+    db: AsyncSession = Depends(get_db_session),
+):
+    refund = await db.scalar(
+        select(models.Refund).where(
+            models.Refund.public_id == refund_id, models.Refund.merchant_id == merchant.id
+        )
+    )
+    if refund is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Refund not found")
+    return schemas.RefundOut.from_refund(refund)

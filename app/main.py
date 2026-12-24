@@ -36,6 +36,7 @@ app.include_router(status_router)
 app.include_router(admin.router)
 app.include_router(merchant.router)
 app.include_router(payments.router)
+app.include_router(payments.refund_router)
 app.include_router(providers.router)
 app.include_router(webhooks.router)
 

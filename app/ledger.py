@@ -47,6 +47,11 @@ def merchant_balance(merchant_id: int) -> str:
     return f"merchant:{merchant_id}:balance"
 
 
+def merchant_refund_hold(merchant_id: int) -> str:
+    """Money set aside for refunds that are on their way back to customers."""
+    return f"merchant:{merchant_id}:refund_hold"
+
+
 class LedgerError(ValueError):
     """Raised when an entry breaks the double-entry rules."""
 

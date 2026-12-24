@@ -83,6 +83,9 @@ class PaymentOut(BaseModel):
     provider: str
     reference: str
     description: str
+    amount_refunded: int = Field(
+        0, description="Refunded so far (ngwee), not counting failed refunds"
+    )
     failure_reason: str | None
     provider_receipt: str | None = Field(None, description="The provider's transaction ID")
     created_at: datetime
@@ -105,6 +108,7 @@ class PaymentOut(BaseModel):
             provider=payment.provider,
             reference=payment.merchant_reference,
             description=payment.description,
+            amount_refunded=sum(r.amount_ngwee for r in payment.refunds if r.status != "failed"),
             failure_reason=payment.failure_reason,
             provider_receipt=payment.provider_receipt,
             created_at=payment.created_at,
@@ -159,4 +163,44 @@ class WebhookEventOut(BaseModel):
             last_error=event.last_error,
             created_at=event.created_at,
             delivered_at=event.delivered_at,
+        )
+
+
+# -------------------------------
+# Refunds
+# -------------------------------
+
+
+class RefundCreate(BaseModel):
+    amount: int | None = Field(
+        None, ge=1, description="Ngwee to refund. Leave empty to refund everything that's left."
+    )
+    reason: str = Field("", max_length=200, examples=["Customer returned the goods"])
+
+
+class RefundOut(BaseModel):
+    id: str
+    payment_id: str
+    status: str
+    amount: int
+    amount_display: str
+    reason: str
+    failure_reason: str | None
+    provider_receipt: str | None
+    created_at: datetime
+    completed_at: datetime | None
+
+    @classmethod
+    def from_refund(cls, refund) -> "RefundOut":
+        return cls(
+            id=refund.public_id,
+            payment_id=refund.payment.public_id,
+            status=refund.status,
+            amount=refund.amount_ngwee,
+            amount_display=Money(refund.amount_ngwee).format(),
+            reason=refund.reason,
+            failure_reason=refund.failure_reason,
+            provider_receipt=refund.provider_receipt,
+            created_at=refund.created_at,
+            completed_at=refund.completed_at,
         )

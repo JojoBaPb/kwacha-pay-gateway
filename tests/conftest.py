@@ -19,16 +19,25 @@ from httpx import ASGITransport, AsyncClient  # noqa: E402
 from app.database import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 
+_schema_ready = False
+
 
 @pytest.fixture
 async def fresh_database():
     """
     Empty tables for one test, so tests can never affect each other.
-    Only tests that touch the database ask for it (pure maths tests stay fast).
+    Tables are created once, then simply emptied before each test (much faster than
+    dropping and re-creating them). Only tests that touch the database ask for this.
     """
+    global _schema_ready
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
-        await conn.run_sync(Base.metadata.create_all)
+        if not _schema_ready:
+            await conn.run_sync(Base.metadata.drop_all)
+            await conn.run_sync(Base.metadata.create_all)
+            _schema_ready = True
+        # Children before parents, so foreign keys are never broken
+        for table in reversed(Base.metadata.sorted_tables):
+            await conn.execute(table.delete())
     yield
     await engine.dispose()
 

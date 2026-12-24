@@ -80,6 +80,8 @@ class Merchant(Base):
     fee_basis_points: Mapped[int] = mapped_column(Integer)  # 250 = 2.5%
     webhook_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     webhook_secret: Mapped[str | None] = mapped_column(String(100), nullable=True)  # whsec_...
+    # Bumped every time money is set aside from the balance (optimistic locking)
+    balance_version: Mapped[int] = mapped_column(Integer, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     api_keys: Mapped[list["ApiKey"]] = relationship(back_populates="merchant")
@@ -143,6 +145,9 @@ class Payment(Base):
     # Webhook events waiting to be sent; saved in the same transaction as the status change
     # write_only: we only ever ADD events here, never load the whole list
     outbox_events: WriteOnlyMapped["OutboxEvent"] = relationship()
+    refunds: Mapped[list["Refund"]] = relationship(
+        back_populates="payment", order_by="Refund.id", lazy="selectin"
+    )
 
 
 class PaymentEvent(Base):
@@ -193,6 +198,7 @@ class SimTransaction(Base):
 
     id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
     provider: Mapped[str] = mapped_column(String(20))
+    kind: Mapped[str] = mapped_column(String(20), server_default="collection")  # or "refund"
     reference_id: Mapped[str] = mapped_column(String(64), unique=True)  # MTN's X-Reference-Id
     external_id: Mapped[str] = mapped_column(String(64))  # Our payment ID
     msisdn: Mapped[str] = mapped_column(String(12))
@@ -232,3 +238,30 @@ class OutboxEvent(Base):
     last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# -------------------------------
+# Refunds
+# -------------------------------
+class Refund(Base):
+    """Money sent back to the customer for (part of) a succeeded payment."""
+
+    __tablename__ = "refunds"
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(40), unique=True)  # e.g. "ref_..."
+    payment_id: Mapped[int] = mapped_column(BigIntId, ForeignKey("payments.id"), index=True)
+    merchant_id: Mapped[int] = mapped_column(BigIntId, ForeignKey("merchants.id"), index=True)
+    amount_ngwee: Mapped[int] = mapped_column(BigInteger)
+    reason: Mapped[str] = mapped_column(String(200), server_default="")
+    status: Mapped[str] = mapped_column(
+        String(20), index=True
+    )  # created, pending, succeeded, failed
+    failure_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    provider_reference: Mapped[str] = mapped_column(String(64), unique=True)
+    provider_receipt: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    payment: Mapped[Payment] = relationship(back_populates="refunds", lazy="selectin")

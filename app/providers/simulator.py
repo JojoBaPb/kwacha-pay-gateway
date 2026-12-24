@@ -12,6 +12,8 @@ The last 4 digits of the payer's number pick what happens (like Stripe's test ca
     ...0008  FAILED  PAYER_NOT_FOUND
     anything else: SUCCESSFUL after the customer "approves" (SIMULATOR_APPROVAL_SECONDS)
 
+Refunds succeed, except to numbers ending in 0009 (FAILED PAYEE_NOT_ALLOWED_TO_RECEIVE).
+
 Like MTN, callbacks are NOT signed: the gateway must confirm every callback by asking get_status().
 """
 
@@ -50,6 +52,9 @@ SCENARIOS = {
     "0008": ("payer_not_found", FAILED, "PAYER_NOT_FOUND", 1),
 }
 DEFAULT_SCENARIO = ("approved", SUCCESSFUL, None, 1)
+
+REFUND_SCENARIOS = {"0009": ("refund_blocked", FAILED, "PAYEE_NOT_ALLOWED_TO_RECEIVE", 0)}
+DEFAULT_REFUND_SCENARIO = ("refund_ok", SUCCESSFUL, None, 0)
 
 
 def scenario_for(payer: Msisdn) -> tuple[str, str | None, str | None, int]:
@@ -114,16 +119,80 @@ class SimulatorProvider:
 
     async def get_status(self, reference_id: str) -> ProviderStatus:
         """Like MTN's GET /requesttopay/{referenceId}."""
-        await settle_due_transactions()
+        return await _status_of(reference_id, "collection")
+
+    async def refund(
+        self,
+        reference_id: str,
+        original_reference_id: str,
+        amount: Money,
+        payee: Msisdn,
+        external_id: str,
+        message: str,
+    ) -> None:
+        """Like a Disbursement refund: checks the original payment, then decides later."""
         async with SessionLocal() as db:
-            tx = await db.scalar(
-                select(models.SimTransaction).where(
+            already_sent = await db.scalar(
+                select(models.SimTransaction.id).where(
                     models.SimTransaction.reference_id == reference_id
                 )
             )
-        if tx is None:
-            raise ProviderRejected("404 RESOURCE_NOT_FOUND")
-        return ProviderStatus(tx.status, tx.reason, tx.financial_transaction_id)
+            if already_sent:
+                return  # We already received this exact refund request
+            original = await db.scalar(
+                select(models.SimTransaction).where(
+                    models.SimTransaction.reference_id == original_reference_id
+                )
+            )
+            if original is None or original.status != SUCCESSFUL:
+                raise ProviderRejected("Original payment not found or not successful")
+            refunded = sum(
+                tx.amount_ngwee
+                for tx in await db.scalars(
+                    select(models.SimTransaction).where(
+                        models.SimTransaction.kind == "refund",
+                        models.SimTransaction.external_id == original.external_id,
+                        models.SimTransaction.status != FAILED,
+                    )
+                )
+            )
+            if refunded + amount.ngwee > original.amount_ngwee:
+                raise ProviderRejected("Refund is larger than the original payment")
+
+            now = clock.utcnow()
+            scenario = REFUND_SCENARIOS.get(payee.digits[-4:], DEFAULT_REFUND_SCENARIO)[0]
+            db.add(
+                models.SimTransaction(
+                    provider=self.name,
+                    kind="refund",
+                    reference_id=reference_id,
+                    external_id=original.external_id,  # The payment this refund belongs to
+                    msisdn=payee.digits,
+                    amount_ngwee=amount.ngwee,
+                    scenario=scenario,
+                    status=PENDING,
+                    created_at=now,
+                    decide_at=now + timedelta(seconds=settings.simulator_approval_seconds),
+                )
+            )
+            await db.commit()
+
+    async def get_refund_status(self, reference_id: str) -> ProviderStatus:
+        return await _status_of(reference_id, "refund")
+
+
+async def _status_of(reference_id: str, kind: str) -> ProviderStatus:
+    await settle_due_transactions()
+    async with SessionLocal() as db:
+        tx = await db.scalar(
+            select(models.SimTransaction).where(
+                models.SimTransaction.reference_id == reference_id,
+                models.SimTransaction.kind == kind,
+            )
+        )
+    if tx is None:
+        raise ProviderRejected("404 RESOURCE_NOT_FOUND")
+    return ProviderStatus(tx.status, tx.reason, tx.financial_transaction_id)
 
 
 # -------------------------------
@@ -142,7 +211,12 @@ async def settle_due_transactions() -> int:
             )
         )
         for tx in due:
-            _, final_status, reason, _ = SCENARIOS.get(tx.msisdn[-4:], DEFAULT_SCENARIO)
+            table, default = (
+                (REFUND_SCENARIOS, DEFAULT_REFUND_SCENARIO)
+                if tx.kind == "refund"
+                else (SCENARIOS, DEFAULT_SCENARIO)
+            )
+            _, final_status, reason, _ = table.get(tx.msisdn[-4:], default)
             tx.status = final_status
             tx.reason = reason
             if final_status == SUCCESSFUL:
