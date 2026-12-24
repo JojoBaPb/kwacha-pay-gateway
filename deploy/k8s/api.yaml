@@ -1,0 +1,74 @@
+# The HTTP API: merchants, provider callbacks, admin. Stateless, so it can scale out.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kwacha-pay-api
+  namespace: kwacha-pay
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: kwacha-pay-api
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0   # Never drop below 3 healthy pods during a release
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: kwacha-pay-api
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001        # appuser from the Dockerfile
+      containers:
+        - name: api
+          image: ghcr.io/jojobapb/kwacha-pay-gateway:latest   # Pin a real tag/digest per release
+          # Migrations run in the migrate Job, not here
+          command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: kwacha-pay-config
+            - secretRef:
+                name: kwacha-pay-secrets
+          # Liveness: is the process stuck? (restart it). Readiness: can it reach the
+          # database? (stop sending it traffic, but DON'T restart it)
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 2
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kwacha-pay-api
+  namespace: kwacha-pay
+spec:
+  selector:
+    app: kwacha-pay-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+# An Ingress (with TLS) in front of this Service is cluster-specific, so it's not included.
+# Don't route /metrics through it: Prometheus scrapes the pods from inside the cluster.

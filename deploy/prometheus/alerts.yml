@@ -1,0 +1,57 @@
+# Prometheus alert rules: "wake a person up" only for things a person must fix.
+# The business gauges come from the database, so every API pod reports the same value: use max().
+groups:
+  - name: kwacha-pay
+    rules:
+      - alert: WorkerStopped
+        expr: time() - max(kwacha_worker_last_success_timestamp_seconds) > 60
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "No worker has finished a round in over a minute: payments are not being submitted or confirmed."
+
+      - alert: PaymentsStuckPending
+        # MTN gives the customer 5 minutes; after ~6 the worker should have expired it
+        expr: max(kwacha_oldest_pending_payment_seconds) > 600
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "A payment has been pending for over 10 minutes: polling or the provider is broken."
+
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(kwacha_http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(kwacha_http_requests_total[5m])) > 0.02
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "More than 2% of requests are failing with a 5xx."
+
+      - alert: SlowPayments
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(kwacha_http_request_duration_seconds_bucket{route="/v1/payments", method="POST"}[5m]))
+          ) > 0.5
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "p95 for creating a payment is above 500 ms."
+
+      - alert: WebhooksDeadLettered
+        expr: max(kwacha_webhook_events{status="failed"}) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "Webhooks gave up after all retries: check the merchant's endpoint, then resend."
+
+      - alert: ReconciliationBreaks
+        expr: max(kwacha_open_reconciliation_breaks) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "Our records and the provider's disagree. Resolve every break with a note."
+
+      - alert: ComplianceReviewWaiting
+        expr: max(kwacha_open_compliance_flags) > 0
+        for: 1d
+        labels: { severity: ticket }
+        annotations:
+          summary: "AML flags open for over a day (FIC reports are due within 3 working days)."

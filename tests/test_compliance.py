@@ -79,6 +79,7 @@ def test_production_refuses_the_development_key():
         database_url="postgresql+asyncpg://x/y",
         admin_token="real",
         secret_pepper="real",
+        metrics_token="real",
     )
     with pytest.raises(RuntimeError, match="DATA_ENCRYPTION_KEYS"):
         unsafe.check_safe()

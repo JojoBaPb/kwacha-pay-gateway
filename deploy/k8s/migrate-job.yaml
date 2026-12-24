@@ -1,0 +1,24 @@
+# Runs the database migrations ONCE per release, before the new API pods start.
+# (With 3 API pods each running "alembic upgrade head" on startup, they would race.)
+#   kubectl -n kwacha-pay delete job kwacha-pay-migrate --ignore-not-found
+#   kubectl apply -f deploy/k8s/migrate-job.yaml
+#   kubectl -n kwacha-pay wait --for=condition=complete job/kwacha-pay-migrate --timeout=120s
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kwacha-pay-migrate
+  namespace: kwacha-pay
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: ghcr.io/jojobapb/kwacha-pay-gateway:latest   # Pin a real tag/digest per release
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - configMapRef:
+                name: kwacha-pay-config
+            - secretRef:
+                name: kwacha-pay-secrets

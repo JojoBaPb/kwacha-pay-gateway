@@ -8,6 +8,7 @@ import uuid
 from fastapi import APIRouter, Request, Response, status
 from sqlalchemy import text
 
+from app import metrics
 from app.config import settings
 from app.database import engine
 
@@ -97,7 +98,9 @@ async def observe_requests(request: Request, call_next):
     # 3. Always log, even on errors
     finally:
         route = getattr(request.scope.get("route"), "path", "unmatched")
-        duration_ms = round((time.perf_counter() - start) * 1000, 2)
+        seconds = time.perf_counter() - start
+        duration_ms = round(seconds * 1000, 2)
+        metrics.record_request(request.method, route, status_code, seconds)
         log.info(
             "%s %s -> %s",
             request.method,

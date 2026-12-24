@@ -19,9 +19,10 @@ from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
 import httpx
+from prometheus_client import start_http_server
 from sqlalchemy import select
 
-from app import clock, collection, models, payments, refunds, webhooks
+from app import clock, collection, metrics, models, payments, refunds, webhooks
 from app.config import settings
 from app.database import SessionLocal, engine
 from app.observability import setup_logging
@@ -110,6 +111,8 @@ async def run_cycle(
 async def main() -> None:
     setup_logging()
     log.info("Worker started (every %ss)", settings.worker_interval_seconds)
+    if settings.worker_metrics_port:
+        start_http_server(settings.worker_metrics_port, registry=metrics.worker_registry)
 
     async with httpx.AsyncClient(timeout=10) as http:
 
@@ -124,9 +127,11 @@ async def main() -> None:
             while True:
                 try:
                     done = await run_cycle(post_callback, post_webhook)
+                    metrics.record_worker_cycle(ok=True)
                     if any(done.values()):
                         log.info("Worker cycle: %s", done)
                 except Exception:
+                    metrics.record_worker_cycle(ok=False)
                     log.exception("Worker cycle failed; trying again next cycle")
                 await asyncio.sleep(settings.worker_interval_seconds)
         finally:

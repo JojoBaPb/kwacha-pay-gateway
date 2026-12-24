@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     # -------------------------------
     admin_token: str = "dev-admin-token"  # Protects /v1/admin (change in production)
     secret_pepper: str = "dev-only-change-me"  # Mixed into every key fingerprint, never change it
+    metrics_token: str = "dev-metrics-token"  # Prometheus sends this to read /metrics
     # Fernet keys for personal data at rest. First key encrypts; older keys still decrypt
     # (rotation). Generate one with: python -c "from app.crypto import new_key; print(new_key())"
     data_encryption_keys: list[str] = ["l19FFVXsc0n2QEAbWX7sskLnAW50q4n8Ztodx1BlfPk="]  # DEV ONLY
@@ -50,6 +51,7 @@ class Settings(BaseSettings):
     provider_mode: str = "simulator"  # "simulator" or "mtn_sandbox"
     simulator_approval_seconds: int = 3  # How long the simulated customer takes to approve
     worker_interval_seconds: float = 1.0  # How often the worker looks for work
+    worker_metrics_port: int = 9100  # The worker's own /metrics (0 = off)
 
     # MTN MoMo sandbox (momodeveloper.mtn.com). Only used when PROVIDER_MODE=mtn_sandbox.
     mtn_base_url: str = "https://sandbox.momodeveloper.mtn.com"
@@ -100,6 +102,8 @@ class Settings(BaseSettings):
             raise RuntimeError("Production must use PostgreSQL, not SQLite (set DATABASE_URL)")
         if self.admin_token == "dev-admin-token" or self.secret_pepper == "dev-only-change-me":
             raise RuntimeError("Set ADMIN_TOKEN and SECRET_PEPPER to real secrets in production")
+        if self.metrics_token == "dev-metrics-token":
+            raise RuntimeError("Set METRICS_TOKEN to a real secret in production")
         if "l19FFVXsc0n2QEAbWX7sskLnAW50q4n8Ztodx1BlfPk=" in self.data_encryption_keys:
             raise RuntimeError("Set DATA_ENCRYPTION_KEYS to your own key in production")
 

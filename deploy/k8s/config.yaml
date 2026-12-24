@@ -1,0 +1,19 @@
+# Settings that are NOT secret. Everything here is read by app/config.py.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kwacha-pay
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kwacha-pay-config
+  namespace: kwacha-pay
+data:
+  ENVIRONMENT: production
+  BASE_URL: https://pay.example.com      # Public URL: the provider sends callbacks here
+  LOG_JSON: "true"
+  LOG_LEVEL: INFO
+  PROVIDER_MODE: simulator               # Sandbox only. Real money needs a BoZ licence first.
+  WORKER_INTERVAL_SECONDS: "1"
+  WORKER_METRICS_PORT: "9100"

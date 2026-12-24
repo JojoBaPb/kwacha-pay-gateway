@@ -1,0 +1,45 @@
+# The background worker: submits, polls, refunds and delivers webhooks.
+# Safe to run 2+ copies: rows are locked (PostgreSQL SKIP LOCKED) and every status change is
+# version-checked, so two workers can't both finish the same payment.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kwacha-pay-worker
+  namespace: kwacha-pay
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: kwacha-pay-worker
+  template:
+    metadata:
+      labels:
+        app: kwacha-pay-worker
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: worker
+          image: ghcr.io/jojobapb/kwacha-pay-gateway:latest   # Pin a real tag/digest per release
+          command: ["python", "-m", "app.worker"]
+          ports:
+            - name: metrics
+              containerPort: 9100
+          envFrom:
+            - configMapRef:
+                name: kwacha-pay-config
+            - secretRef:
+                name: kwacha-pay-secrets
+          # The worker has no /health. If it hangs, the alert on
+          # kwacha_worker_last_success_timestamp_seconds fires (deploy/prometheus/alerts.yml).
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true

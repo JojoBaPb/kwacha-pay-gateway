@@ -39,5 +39,18 @@ services:
       api:
         condition: service_healthy   # The API runs the migrations first
 
+  # Optional: docker compose --profile monitoring up   ->  http://localhost:9090
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: ["monitoring"]
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - api
+      - worker
+
 volumes:
   pgdata:

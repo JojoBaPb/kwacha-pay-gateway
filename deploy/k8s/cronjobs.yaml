@@ -1,0 +1,50 @@
+# Daily jobs. Times are UTC (Lusaka is UTC+2), so 00:30 UTC = 02:30 in Lusaka.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kwacha-pay-reconciliation
+  namespace: kwacha-pay
+spec:
+  schedule: "30 0 * * *"            # Every night: yesterday vs the provider's statement
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid          # Never two reconciliations at once
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: reconcile
+              image: ghcr.io/jojobapb/kwacha-pay-gateway:latest
+              command: ["python", "-m", "app.reconciliation", "--provider", "mtn"]
+              envFrom:
+                - configMapRef:
+                    name: kwacha-pay-config
+                - secretRef:
+                    name: kwacha-pay-secrets
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kwacha-pay-purge
+  namespace: kwacha-pay
+spec:
+  schedule: "0 1 * * *"             # Expired idempotency keys + personal data past retention
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: purge
+              image: ghcr.io/jojobapb/kwacha-pay-gateway:latest
+              command: ["python", "-m", "app.maintenance", "purge"]
+              envFrom:
+                - configMapRef:
+                    name: kwacha-pay-config
+                - secretRef:
+                    name: kwacha-pay-secrets

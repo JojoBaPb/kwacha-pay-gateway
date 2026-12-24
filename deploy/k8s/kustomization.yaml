@@ -1,0 +1,9 @@
+# kubectl apply -k deploy/k8s   (run the migrate Job first, see migrate-job.yaml)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - config.yaml
+  - api.yaml
+  - worker.yaml
+  - cronjobs.yaml
+# secret.example.yaml and migrate-job.yaml are applied by hand on purpose.
