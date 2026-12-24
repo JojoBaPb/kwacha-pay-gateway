@@ -38,3 +38,23 @@ async def client(fresh_database):
     """An HTTP client that talks to the app in memory: no server, no network."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
+
+
+ADMIN = {"Authorization": "Bearer dev-admin-token"}
+
+
+@pytest.fixture
+async def merchant(client):
+    """An onboarded merchant: its public data plus the API key (key "api_key")."""
+    response = await client.post(
+        "/v1/admin/merchants",
+        json={"name": "Chanda's Hardware", "email": "chanda@example.com"},
+        headers=ADMIN,
+    )
+    return response.json()
+
+
+@pytest.fixture
+def auth(merchant):
+    """Headers that call the API as `merchant`."""
+    return {"Authorization": f"Bearer {merchant['api_key']}"}

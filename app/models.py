@@ -88,3 +88,55 @@ class ApiKey(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     merchant: Mapped[Merchant] = relationship(back_populates="api_keys")
+
+
+# -------------------------------
+# Payments
+# -------------------------------
+class Payment(Base):
+    """A request for a customer to pay a merchant from their mobile-money wallet."""
+
+    __tablename__ = "payments"
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
+    public_id: Mapped[str] = mapped_column(String(40), unique=True)  # e.g. "pay_..."
+    merchant_id: Mapped[int] = mapped_column(BigIntId, ForeignKey("merchants.id"), index=True)
+
+    amount_ngwee: Mapped[int] = mapped_column(BigInteger)
+    fee_ngwee: Mapped[int] = mapped_column(BigInteger)  # Quoted (and shown) when created
+    currency: Mapped[str] = mapped_column(String(3), server_default="ZMW")
+
+    payer_msisdn: Mapped[str] = mapped_column(String(12))  # 260XXXXXXXXX
+    provider: Mapped[str] = mapped_column(String(20))  # mtn, airtel, zamtel
+    merchant_reference: Mapped[str] = mapped_column(String(64))  # The merchant's order number
+    description: Mapped[str] = mapped_column(String(128))  # Shown to the customer
+
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    failure_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    provider_reference: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # lazy="selectin": events are loaded together with the payment (async can't lazy-load later)
+    events: Mapped[list["PaymentEvent"]] = relationship(
+        back_populates="payment", order_by="PaymentEvent.id", lazy="selectin"
+    )
+
+
+class PaymentEvent(Base):
+    """Audit trail: one row for every status change of a payment."""
+
+    __tablename__ = "payment_events"
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
+    payment_id: Mapped[int] = mapped_column(BigIntId, ForeignKey("payments.id"), index=True)
+    from_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    to_status: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    payment: Mapped[Payment] = relationship(back_populates="events")

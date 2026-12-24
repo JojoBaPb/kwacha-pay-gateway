@@ -14,6 +14,8 @@ A mobile-money payment gateway for Zambian merchants, built with FastAPI and Pos
 - 💰 **Kwacha done right** – Every amount is whole ngwee (integers), never floats. Fees use basis points with one documented rounding rule.
 - 📱 **Zambian numbers** – Accepts any common way of typing a mobile number and knows the ZICTA prefix plan (MTN, Airtel, Zamtel, Beeline).
 - 📒 **Double-entry ledger** – Every money movement is a balanced journal entry. Entries are append-only and can never be booked twice.
+- 🚦 **Payment state machine** – `created → pending → succeeded / failed / expired`. One function is the only way to change a status, and every change is recorded as an event.
+- 🧾 **Fee disclosure** – The fee is quoted and returned the moment a payment is created.
 - 🔑 **Merchant API keys** – Keys are shown once and stored only as HMAC-SHA256 fingerprints. Revoke a key instantly or suspend a merchant.
 
 ## 📦 Quick Start (Docker)

@@ -4,6 +4,9 @@ from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field
 
+from app.money import Money
+from app.phones import Msisdn
+
 # -------------------------------
 # Merchants
 # -------------------------------
@@ -38,3 +41,79 @@ class ApiKeyCreated(BaseModel):
 class Balance(BaseModel):
     ngwee: int = Field(..., description="Amount in ngwee (K1.00 = 100)")
     display: str = Field(..., examples=["K1,234.50"])
+
+
+# -------------------------------
+# Payments
+# -------------------------------
+MIN_PAYMENT_NGWEE = 100  # K1.00
+
+
+class PaymentCreate(BaseModel):
+    amount: int = Field(
+        ..., ge=MIN_PAYMENT_NGWEE, description="Amount in ngwee (K150.00 = 15000)", examples=[15000]
+    )
+    phone: str = Field(..., description="Customer's mobile number", examples=["0961234567"])
+    provider: str | None = Field(
+        None, description="mtn, airtel or zamtel. Leave empty to use the number's prefix."
+    )
+    reference: str = Field(..., min_length=1, max_length=64, description="Your order number")
+    description: str = Field(
+        ..., min_length=1, max_length=128, description="Shown on the customer's phone"
+    )
+
+
+class PaymentEventOut(BaseModel):
+    from_status: str | None
+    to_status: str
+    reason: str | None
+    created_at: datetime
+
+
+class PaymentOut(BaseModel):
+    id: str
+    status: str
+    amount: int
+    fee: int
+    net: int
+    amount_display: str
+    fee_display: str
+    currency: str
+    phone: str = Field(..., description="Masked, e.g. +26096****567")
+    provider: str
+    reference: str
+    description: str
+    failure_reason: str | None
+    created_at: datetime
+    completed_at: datetime | None
+    events: list[PaymentEventOut]
+
+    @classmethod
+    def from_payment(cls, payment) -> "PaymentOut":
+        amount, fee = Money(payment.amount_ngwee), Money(payment.fee_ngwee)
+        return cls(
+            id=payment.public_id,
+            status=payment.status,
+            amount=amount.ngwee,
+            fee=fee.ngwee,
+            net=(amount - fee).ngwee,
+            amount_display=amount.format(),
+            fee_display=fee.format(),
+            currency=payment.currency,
+            phone=Msisdn(payment.payer_msisdn).masked(),
+            provider=payment.provider,
+            reference=payment.merchant_reference,
+            description=payment.description,
+            failure_reason=payment.failure_reason,
+            created_at=payment.created_at,
+            completed_at=payment.completed_at,
+            events=[
+                PaymentEventOut(
+                    from_status=e.from_status,
+                    to_status=e.to_status,
+                    reason=e.reason,
+                    created_at=e.created_at,
+                )
+                for e in payment.events
+            ],
+        )
