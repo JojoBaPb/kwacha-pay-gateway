@@ -1,3 +1,5 @@
+import uuid
+
 import pytest
 
 from app import models, payments
@@ -14,7 +16,8 @@ NEW_PAYMENT = {
 
 
 async def create(client, auth, **changes):
-    return await client.post("/v1/payments", json={**NEW_PAYMENT, **changes}, headers=auth)
+    headers = {**auth, "Idempotency-Key": str(uuid.uuid4())}
+    return await client.post("/v1/payments", json={**NEW_PAYMENT, **changes}, headers=headers)
 
 
 # -------------------------------

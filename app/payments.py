@@ -98,7 +98,10 @@ async def create_payment(
     description: str,
     provider: str | None = None,
 ) -> models.Payment:
-    """Saves a new payment in the "created" state with its fee already quoted."""
+    """
+    Adds a new payment in the "created" state with its fee already quoted.
+    Doesn't commit: the caller commits it together with the idempotency record.
+    """
     payment = models.Payment(
         public_id=security.new_public_id("pay"),
         merchant_id=merchant.id,
@@ -112,8 +115,9 @@ async def create_payment(
         events=[models.PaymentEvent(from_status=None, to_status=CREATED, reason="created")],
     )
     db.add(payment)
-    await db.commit()
-    return await get_payment(db, merchant, payment.public_id)
+    await db.flush()
+    await db.refresh(payment)  # Loads created_at and other database defaults
+    return payment
 
 
 async def get_payment(

@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import models, payments, schemas
+from app import idempotency, models, payments, schemas
 from app.auth import current_merchant
 from app.database import get_db_session
 from app.money import Money
@@ -13,30 +14,46 @@ router = APIRouter(prefix="/v1/payments", tags=["payments"])
 @router.post("", response_model=schemas.PaymentOut, status_code=201)
 async def create_payment(
     payload: schemas.PaymentCreate,
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
     merchant: models.Merchant = Depends(current_merchant),
     db: AsyncSession = Depends(get_db_session),
 ):
-    """Creates a payment. The response already shows the fee (fee disclosure)."""
-    # 1. Validate the phone number
-    try:
-        phone = parse_msisdn(payload.phone)
-    except PhoneNumberError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from None
+    """
+    Creates a payment. Requires an Idempotency-Key header (a fresh UUID per payment),
+    so retrying after a network error can never charge the customer twice.
+    """
 
-    # 2. Save it
-    try:
-        payment = await payments.create_payment(
-            db,
-            merchant,
-            Money(payload.amount),
-            phone,
-            payload.reference,
-            payload.description,
-            payload.provider,
-        )
-    except payments.PaymentRejected as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from None
-    return schemas.PaymentOut.from_payment(payment)
+    async def operation() -> tuple[int, dict]:
+        # 1. Validate the phone number
+        try:
+            phone = parse_msisdn(payload.phone)
+        except PhoneNumberError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from None
+
+        # 2. Add the payment (committed by the idempotency layer)
+        try:
+            payment = await payments.create_payment(
+                db,
+                merchant,
+                Money(payload.amount),
+                phone,
+                payload.reference,
+                payload.description,
+                payload.provider,
+            )
+        except payments.PaymentRejected as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from None
+        return 201, schemas.PaymentOut.from_payment(payment).model_dump(mode="json")
+
+    outcome = await idempotency.run_once(
+        db,
+        merchant.id,
+        idempotency_key,
+        idempotency.fingerprint_request("POST", "/v1/payments", payload.model_dump()),
+        operation,
+    )
+    headers = {"Idempotent-Replayed": "true"} if outcome.replayed else {}
+    return JSONResponse(outcome.body, status_code=outcome.status_code, headers=headers)
 
 
 @router.get("/{payment_id}", response_model=schemas.PaymentOut)
