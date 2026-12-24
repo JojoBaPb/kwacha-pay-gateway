@@ -137,6 +137,11 @@ class Payment(Base):
     description: Mapped[str] = mapped_column(String(128))  # Shown to the customer
 
     status: Mapped[str] = mapped_column(String(20), index=True)
+    # Optimistic locking: every UPDATE also checks "WHERE version = <the version I read>".
+    # If someone else changed the row first, SQLAlchemy raises StaleDataError instead of
+    # silently overwriting their change (SQLite has no row locks, so we need this).
+    version: Mapped[int] = mapped_column(Integer, server_default="1")
+    __mapper_args__ = {"version_id_col": version}
     failure_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Our ID for this request at the provider (MTN's X-Reference-Id). Chosen when the payment is
     # created, so every retry reuses it and the provider can spot duplicates.
@@ -278,9 +283,10 @@ class Refund(Base):
     merchant_id: Mapped[int] = mapped_column(BigIntId, ForeignKey("merchants.id"), index=True)
     amount_ngwee: Mapped[int] = mapped_column(BigInteger)
     reason: Mapped[str] = mapped_column(String(200), server_default="")
-    status: Mapped[str] = mapped_column(
-        String(20), index=True
-    )  # created, pending, succeeded, failed
+    # created, pending, succeeded, failed
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    version: Mapped[int] = mapped_column(Integer, server_default="1")
+    __mapper_args__ = {"version_id_col": version}
     failure_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
     provider_reference: Mapped[str] = mapped_column(String(64), unique=True)
     provider_receipt: Mapped[str | None] = mapped_column(String(64), nullable=True)

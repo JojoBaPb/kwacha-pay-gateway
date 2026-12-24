@@ -22,6 +22,7 @@ import uuid
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.exc import StaleDataError
 
 from app import clock, ledger, models, outbox, payments, security
 from app.database import SessionLocal
@@ -154,6 +155,15 @@ async def create_refund(
     return refund
 
 
+async def _commit_unless_stale(db: AsyncSession, public_id: str) -> None:
+    """Same idea as collection.commit_unless_stale: if someone else won, undo our work."""
+    try:
+        await db.commit()
+    except StaleDataError:
+        await db.rollback()
+        log.info("Refund %s was changed by someone else first; skipping", public_id)
+
+
 async def _lock_refund(db: AsyncSession, public_id: str) -> models.Refund | None:
     return await db.scalar(
         select(models.Refund)
@@ -190,7 +200,7 @@ async def submit_refund(public_id: str) -> None:
             return  # Stays "created"; the worker retries
         transition(refund, PENDING)
         refund.submitted_at = clock.utcnow()
-        await db.commit()
+        await _commit_unless_stale(db, public_id)
 
 
 # -------------------------------
@@ -223,7 +233,7 @@ async def refresh_refund(public_id: str) -> str | None:
                 .credit(clearing, amount),
             )
             transition(refund, SUCCEEDED)
-            await db.commit()
+            await _commit_unless_stale(db, public_id)
         elif answer.status == PROVIDER_FAILED:
             await _fail(db, refund, answer.reason or "FAILED")
         return refund.status
@@ -239,7 +249,7 @@ async def _fail(db: AsyncSession, refund: models.Refund, reason: str) -> None:
         .credit(ledger.merchant_balance(refund.merchant_id), amount),
     )
     transition(refund, FAILED, reason)
-    await db.commit()
+    await _commit_unless_stale(db, refund.public_id)
 
 
 async def fail_unsubmittable(public_id: str) -> None:

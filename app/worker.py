@@ -55,7 +55,7 @@ async def fail_unsubmittable(public_id: str) -> None:
         payment = await collection._lock_payment(db, public_id)
         if payment is not None and payment.status == payments.CREATED:
             payments.transition(payment, payments.FAILED, "PROVIDER_UNAVAILABLE")
-            await db.commit()
+            await collection.commit_unless_stale(db, public_id)
 
 
 async def run_cycle(

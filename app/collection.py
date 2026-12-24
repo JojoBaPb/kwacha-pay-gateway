@@ -16,6 +16,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.exc import StaleDataError
 
 from app import clock, compliance, ledger, models, payments
 from app.clock import as_utc
@@ -58,6 +59,20 @@ async def _lock_payment(db: AsyncSession, public_id: str) -> models.Payment | No
     )
 
 
+async def commit_unless_stale(db: AsyncSession, public_id: str) -> bool:
+    """
+    Commits, unless another worker changed this payment since we read it (StaleDataError).
+    Then everything we did is rolled back: they got there first, so there's nothing to do.
+    """
+    try:
+        await db.commit()
+        return True
+    except StaleDataError:
+        await db.rollback()
+        log.info("Payment %s was changed by someone else first; skipping", public_id)
+        return False
+
+
 # -------------------------------
 # 1. Submit
 # -------------------------------
@@ -81,7 +96,7 @@ async def submit_payment(public_id: str) -> None:
         except ProviderRejected as exc:
             payments.transition(payment, payments.FAILED, "PROVIDER_REJECTED")
             log.warning("Provider rejected %s: %s", public_id, exc)
-            await db.commit()
+            await commit_unless_stale(db, public_id)
             return
         except ProviderUnavailable as exc:
             # Stays "created". The worker retries with the SAME provider_reference.
@@ -90,7 +105,7 @@ async def submit_payment(public_id: str) -> None:
 
         payments.transition(payment, payments.PENDING, "prompt sent to customer")
         payment.submitted_at = clock.utcnow()
-        await db.commit()
+        await commit_unless_stale(db, public_id)
 
 
 # -------------------------------
@@ -124,7 +139,9 @@ async def refresh_payment(public_id: str, provider: str | None = None) -> str | 
         elif clock.utcnow() - as_utc(payment.submitted_at) > GIVE_UP_AFTER:
             payments.transition(payment, payments.EXPIRED, "NO_ANSWER_FROM_PROVIDER")
 
-        await db.commit()  # Status change + ledger entry are saved together
+        # Status change + ledger entry + AML flags are saved together, or not at all
+        if not await commit_unless_stale(db, public_id):
+            return payments.PENDING  # Someone else is finishing it
         return payment.status
 
 

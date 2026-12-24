@@ -24,6 +24,7 @@ from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app import clock, models
 from app.config import settings
@@ -116,7 +117,10 @@ class SimulatorProvider:
                     decide_at=now + decide_after,
                 )
             )
-            await db.commit()
+            try:
+                await db.commit()
+            except IntegrityError:
+                await db.rollback()  # Same reference arrived twice at once: MTN answers 409
 
     async def get_status(self, reference_id: str) -> ProviderStatus:
         """Like MTN's GET /requesttopay/{referenceId}."""
@@ -176,7 +180,10 @@ class SimulatorProvider:
                     decide_at=now + timedelta(seconds=settings.simulator_approval_seconds),
                 )
             )
-            await db.commit()
+            try:
+                await db.commit()
+            except IntegrityError:
+                await db.rollback()  # Same refund reference twice at once: already received
 
     async def get_refund_status(self, reference_id: str) -> ProviderStatus:
         return await _status_of(reference_id, "refund")

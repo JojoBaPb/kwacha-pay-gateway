@@ -7,18 +7,27 @@ from sqlalchemy.orm import DeclarativeBase
 from app.config import settings
 
 # 1. Create the Async Engine (keeps a pool of open connections)
-engine = create_async_engine(settings.database_url, echo=settings.sql_echo)
+_is_sqlite = settings.database_url.startswith("sqlite")
+engine = create_async_engine(
+    settings.database_url,
+    echo=settings.sql_echo,
+    # SQLite allows one writer at a time. Others wait up to 30s for their turn
+    # (the default 5s was too short when 10 requests write at the same moment).
+    connect_args={"timeout": 30} if _is_sqlite else {},
+)
 
 # 2. Create the Session Maker (expire_on_commit=False keeps objects usable after commit)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
-# 3. Turn on foreign keys for SQLite (PostgreSQL always enforces them)
-if engine.dialect.name == "sqlite":
+# 3. SQLite settings (PostgreSQL does all of this already)
+if _is_sqlite:
 
     @event.listens_for(engine.sync_engine, "connect")
-    def _sqlite_foreign_keys_on(dbapi_connection, _record):
+    def _sqlite_settings(dbapi_connection, _record):
         cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA foreign_keys=ON")  # Enforce foreign keys
+        # WAL mode: readers never wait for the writer (and the writer never waits for them)
+        cursor.execute("PRAGMA journal_mode=WAL")
         cursor.close()
 
 

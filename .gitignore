@@ -9,6 +9,8 @@ __pycache__/
 .idea/
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 .env
 
 # Learning notes and tutorials (kept out of the repository)
