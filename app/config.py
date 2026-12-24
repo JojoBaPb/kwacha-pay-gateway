@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     # -------------------------------
     provider_mode: str = "simulator"  # "simulator" or "mtn_sandbox"
     simulator_approval_seconds: int = 3  # How long the simulated customer takes to approve
+    worker_interval_seconds: float = 1.0  # How often the worker looks for work
 
     # MTN MoMo sandbox (momodeveloper.mtn.com). Only used when PROVIDER_MODE=mtn_sandbox.
     mtn_base_url: str = "https://sandbox.momodeveloper.mtn.com"

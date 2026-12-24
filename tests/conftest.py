@@ -58,3 +58,20 @@ async def merchant(client):
 def auth(merchant):
     """Headers that call the API as `merchant`."""
     return {"Authorization": f"Bearer {merchant['api_key']}"}
+
+
+@pytest.fixture
+def time_machine(monkeypatch):
+    """Call time_machine(seconds) to move the whole app's clock forward (no sleeping)."""
+    from datetime import timedelta
+
+    from app import clock
+
+    start = clock.utcnow()
+    offset = {"seconds": 0}
+    monkeypatch.setattr(clock, "utcnow", lambda: start + timedelta(seconds=offset["seconds"]))
+
+    def jump(seconds: float) -> None:
+        offset["seconds"] += seconds
+
+    return jump

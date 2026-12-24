@@ -15,10 +15,32 @@ A mobile-money payment gateway for Zambian merchants, built with FastAPI and Pos
 - 📱 **Zambian numbers** – Accepts any common way of typing a mobile number and knows the ZICTA prefix plan (MTN, Airtel, Zamtel, Beeline).
 - 📒 **Double-entry ledger** – Every money movement is a balanced journal entry. Entries are append-only and can never be booked twice.
 - 🚦 **Payment state machine** – `created → pending → succeeded / failed / expired`. One function is the only way to change a status, and every change is recorded as an event.
+- ✅ **Verify, don't trust** – MTN callbacks aren't signed, so a callback only triggers a status check with the provider. A forged "SUCCESSFUL" callback changes nothing.
+- ⏱ **Worker** – Retries submissions when a provider is down, polls payments whose callback got lost, and expires prompts after MTN's 5-minute approval window.
 - 📲 **Provider simulator + MTN MoMo adapter** – A built-in simulator that behaves like MTN's sandbox (approvals, rejections, timeouts, missing and duplicate callbacks), plus an MTN Collections adapter tested against a fake MTN.
 - 🔁 **Idempotency keys** – Creating a payment needs an `Idempotency-Key`. Retries replay the first answer, so a dropped connection can never charge a customer twice.
 - 🧾 **Fee disclosure** – The fee is quoted and returned the moment a payment is created.
 - 🔑 **Merchant API keys** – Keys are shown once and stored only as HMAC-SHA256 fingerprints. Revoke a key instantly or suspend a merchant.
+
+## 🔄 How a Payment Flows
+
+```mermaid
+sequenceDiagram
+    participant M as Merchant
+    participant G as Gateway API
+    participant W as Worker
+    participant P as MTN / Airtel
+    participant C as Customer's phone
+    M->>G: POST /v1/payments (Idempotency-Key)
+    G-->>M: 201 created (fee shown)
+    G->>P: request to pay (our reference)
+    P->>C: "Approve K100 to Chanda's Hardware?"
+    C->>P: approves with PIN
+    P->>G: callback (unsigned, just a hint)
+    G->>P: GET status (the real answer)
+    G->>G: succeeded + ledger entry (one transaction)
+    W->>P: polls payments whose callback never came
+```
 
 ## 🧪 Test Phone Numbers
 
@@ -40,6 +62,9 @@ The simulator decides what happens from the **last 4 digits** of the customer's 
 ```bash
 docker compose up --build
 ```
+
+Starts PostgreSQL, the API and the worker. Without Docker, run the worker in a second terminal:
+`python -m app.worker`
 
 API: http://localhost:8000 · Interactive docs: http://localhost:8000/docs
 

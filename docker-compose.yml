@@ -19,12 +19,25 @@ services:
     environment:
       ENVIRONMENT: development
       DATABASE_URL: postgresql+asyncpg://kwacha:kwacha@db:5432/kwacha
+      BASE_URL: http://api:8000   # Callback URLs must be reachable from the worker container
       LOG_JSON: "true"
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
+
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker"]
+    environment:
+      ENVIRONMENT: development
+      DATABASE_URL: postgresql+asyncpg://kwacha:kwacha@db:5432/kwacha
+      BASE_URL: http://api:8000
+      LOG_JSON: "true"
+    depends_on:
+      api:
+        condition: service_healthy   # The API runs the migrations first
 
 volumes:
   pgdata:

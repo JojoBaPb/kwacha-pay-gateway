@@ -1,8 +1,9 @@
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 
-from app import idempotency, models, payments, schemas
+from app import collection, idempotency, models, payments, schemas
 from app.auth import current_merchant
 from app.database import get_db_session
 from app.money import Money
@@ -53,7 +54,13 @@ async def create_payment(
         operation,
     )
     headers = {"Idempotent-Replayed": "true"} if outcome.replayed else {}
-    return JSONResponse(outcome.body, status_code=outcome.status_code, headers=headers)
+
+    # Send the prompt to the customer's phone right after answering the merchant.
+    # If that fails (or the API restarts), the worker retries it.
+    submit = BackgroundTask(collection.submit_payment, outcome.body["id"])
+    return JSONResponse(
+        outcome.body, status_code=outcome.status_code, headers=headers, background=submit
+    )
 
 
 @router.get("/{payment_id}", response_model=schemas.PaymentOut)

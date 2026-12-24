@@ -84,6 +84,7 @@ class PaymentOut(BaseModel):
     reference: str
     description: str
     failure_reason: str | None
+    provider_receipt: str | None = Field(None, description="The provider's transaction ID")
     created_at: datetime
     completed_at: datetime | None
     events: list[PaymentEventOut]
@@ -105,6 +106,7 @@ class PaymentOut(BaseModel):
             reference=payment.merchant_reference,
             description=payment.description,
             failure_reason=payment.failure_reason,
+            provider_receipt=payment.provider_receipt,
             created_at=payment.created_at,
             completed_at=payment.completed_at,
             events=[

@@ -15,6 +15,7 @@ expired   : nobody answered in time (final)
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -112,6 +113,7 @@ async def create_payment(
         merchant_reference=merchant_reference,
         description=description,
         status=CREATED,
+        provider_reference=str(uuid.uuid4()),
         events=[models.PaymentEvent(from_status=None, to_status=CREATED, reason="created")],
     )
     db.add(payment)

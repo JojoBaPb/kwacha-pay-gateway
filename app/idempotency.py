@@ -22,8 +22,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import models
-from app.clock import as_utc, utcnow
+from app import clock, models
+from app.clock import as_utc
 from app.database import SessionLocal
 
 IN_PROGRESS = "in_progress"
@@ -102,7 +102,7 @@ async def _claim(
     db: AsyncSession, merchant_id: int, key: str, request_fingerprint: str
 ) -> int | Outcome:
     """Returns the claimed key's id, or the Outcome to send back without doing anything."""
-    now = utcnow()
+    now = clock.utcnow()
 
     # 1. Try to insert the key. The unique constraint makes this a lock.
     record = models.IdempotencyKey(

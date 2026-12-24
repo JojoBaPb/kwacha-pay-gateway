@@ -23,8 +23,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
-from app import models
-from app.clock import utcnow
+from app import clock, models
 from app.config import settings
 from app.database import SessionLocal
 from app.money import Money
@@ -80,7 +79,7 @@ class SimulatorProvider:
         if len(message) > 128:
             raise ProviderRejected("payerMessage longer than 128 characters")
 
-        now = utcnow()
+        now = clock.utcnow()
         decide_after = (
             APPROVAL_WINDOW
             if scenario == "never_approved"
@@ -132,7 +131,7 @@ class SimulatorProvider:
 # -------------------------------
 async def settle_due_transactions() -> int:
     """The customer has "answered" every request whose decide_at has passed."""
-    now = utcnow()
+    now = clock.utcnow()
     async with SessionLocal() as db:
         due = list(
             await db.scalars(

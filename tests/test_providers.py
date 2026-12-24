@@ -1,11 +1,9 @@
 import json
 import uuid
-from datetime import timedelta
 
 import httpx
 import pytest
 
-from app import clock
 from app.money import Money
 from app.phones import parse_msisdn
 from app.providers import (
@@ -23,19 +21,6 @@ from app.providers.simulator import SimulatorProvider
 # -------------------------------
 # Simulator
 # -------------------------------
-
-
-@pytest.fixture
-def time_machine(monkeypatch):
-    """Call time_machine(seconds) to move the simulator's clock forward."""
-    start = clock.utcnow()
-    offset = {"seconds": 0}
-    monkeypatch.setattr(simulator, "utcnow", lambda: start + timedelta(seconds=offset["seconds"]))
-
-    def jump(seconds: float) -> None:
-        offset["seconds"] += seconds
-
-    return jump
 
 
 async def ask(phone: str, callback_url: str | None = "http://gateway/cb") -> str:

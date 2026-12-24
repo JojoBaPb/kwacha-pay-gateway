@@ -122,12 +122,16 @@ class Payment(Base):
 
     status: Mapped[str] = mapped_column(String(20), index=True)
     failure_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Our ID for this request at the provider (MTN's X-Reference-Id). Chosen when the payment is
+    # created, so every retry reuses it and the provider can spot duplicates.
     provider_reference: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    provider_receipt: Mapped[str | None] = mapped_column(String(64), nullable=True)  # Their ID
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # lazy="selectin": events are loaded together with the payment (async can't lazy-load later)
