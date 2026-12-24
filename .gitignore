@@ -1,0 +1,15 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+.vscode/
+.idea/
+*.db
+*.db-journal
+.env
+
+# Learning notes and tutorials (kept out of the repository)
+Tutorial*.md

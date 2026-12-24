@@ -1,0 +1,9 @@
+# Only what the app imports directly; pip installs their dependencies.
+fastapi==0.162.5
+uvicorn[standard]==0.54.0
+SQLAlchemy[asyncio]==2.1.8
+asyncpg==0.32.0
+aiosqlite==0.22.1
+pydantic-settings==2.16.2
+alembic==1.20.1
+httpx==0.28.1

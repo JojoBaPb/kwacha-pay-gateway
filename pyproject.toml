@@ -1,0 +1,20 @@
+[project]
+name = "kwacha-pay-gateway"
+version = "0.1.0"
+description = "A sandbox mobile-money payment gateway for Zambian merchants."
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# E/F = real errors, I = sorted imports, B = common bugs, UP = modern syntax
+select = ["E", "F", "I", "B", "UP"]
+# FastAPI's Depends(...) in default arguments is the documented pattern, not a bug.
+ignore = ["B008"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

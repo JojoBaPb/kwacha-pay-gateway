@@ -1,0 +1,37 @@
+"""Shared test setup.
+
+Tests use a throwaway SQLite file by default, so they run anywhere. Set DATABASE_URL to
+run the very same tests against PostgreSQL (CI does this on every push).
+"""
+
+import os
+import tempfile
+from pathlib import Path
+
+# Must happen BEFORE the app is imported: app.config reads DATABASE_URL at import time.
+if not os.environ.get("DATABASE_URL"):
+    _test_db = Path(tempfile.mkdtemp()) / "test.db"
+    os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_test_db.as_posix()}"
+
+import pytest  # noqa: E402
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+
+from app.database import Base, engine  # noqa: E402
+from app.main import app  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+async def fresh_database():
+    """Every test starts with empty tables, so tests can never affect each other."""
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+    yield
+    await engine.dispose()
+
+
+@pytest.fixture
+async def client():
+    """An HTTP client that talks to the app in memory: no server, no network."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
