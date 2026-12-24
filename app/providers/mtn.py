@@ -124,6 +124,11 @@ class MtnMomoProvider:
     async def get_refund_status(self, reference_id: str) -> ProviderStatus:
         raise ProviderRejected("Refunds through MTN's Disbursement API are not implemented yet")
 
+    async def statement(self, since, until):
+        # MTN business customers download statements from the MTN MoMo partner portal;
+        # the Collections API has no statement endpoint. Import that file instead.
+        raise ProviderUnavailable("MTN statements come from the MoMo partner portal")
+
     # -------------------------------
     # Helpers
     # -------------------------------

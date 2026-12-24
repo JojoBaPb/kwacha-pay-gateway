@@ -1,7 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import merchants, schemas
+from app import clock, merchants, models, reconciliation, schemas
 from app.auth import require_admin
 from app.database import get_db_session
 
@@ -68,3 +70,41 @@ async def revoke_api_key(key_id: str, db: AsyncSession = Depends(get_db_session)
     if not await merchants.revoke_api_key(db, key_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="API key not found")
     return Response(status_code=204)
+
+
+# -------------------------------
+# Reconciliation and safeguarding
+# -------------------------------
+@router.post("/reconciliation", response_model=schemas.ReconciliationOut, status_code=201)
+async def run_reconciliation(provider: str = Query("mtn"), day: date | None = Query(None)):
+    """Compares one day of a provider's statement with our records (default: today)."""
+    run = await reconciliation.reconcile(provider, day or clock.utcnow().date())
+    return schemas.ReconciliationOut.from_run(run)
+
+
+@router.post("/reconciliation/breaks/{break_id}/resolve", response_model=schemas.BreakOut)
+async def resolve_break(
+    break_id: int, payload: schemas.ResolveBreak, db: AsyncSession = Depends(get_db_session)
+):
+    """Marks a break as investigated, with a note explaining what was done."""
+    item = await db.get(models.ReconciliationBreak, break_id)
+    if item is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Break not found")
+    item.resolved = True
+    item.resolution_note = payload.note
+    await db.commit()
+    return schemas.BreakOut.from_break(item)
+
+
+@router.get("/safeguarding")
+async def get_safeguarding(db: AsyncSession = Depends(get_db_session)):
+    """Is customer money fully covered? (BoZ E-Money Directives 19-21)"""
+    return await reconciliation.safeguarding(db)
+
+
+@router.get("/settlements")
+async def get_settlements(
+    as_of: date | None = Query(None), db: AsyncSession = Depends(get_db_session)
+):
+    """What must be paid out to merchants, and by when (2 business days)."""
+    return await reconciliation.settlement_report(db, as_of or clock.utcnow().date())

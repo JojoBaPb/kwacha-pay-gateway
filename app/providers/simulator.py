@@ -37,6 +37,7 @@ from app.providers import (
     ProviderRejected,
     ProviderStatus,
     ProviderUnavailable,
+    StatementLine,
 )
 
 APPROVAL_WINDOW = timedelta(minutes=5)  # MTN: debits must be approved within 5 minutes
@@ -179,6 +180,30 @@ class SimulatorProvider:
 
     async def get_refund_status(self, reference_id: str) -> ProviderStatus:
         return await _status_of(reference_id, "refund")
+
+    async def statement(self, since, until) -> list[StatementLine]:
+        """Everything this provider decided between `since` and `until`."""
+        await settle_due_transactions()
+        async with SessionLocal() as db:
+            rows = await db.scalars(
+                select(models.SimTransaction).where(
+                    models.SimTransaction.provider == self.name,
+                    models.SimTransaction.status != PENDING,
+                    models.SimTransaction.decide_at >= since,
+                    models.SimTransaction.decide_at < until,
+                )
+            )
+            return [
+                StatementLine(
+                    reference_id=tx.reference_id,
+                    kind=tx.kind,
+                    amount_ngwee=tx.amount_ngwee,
+                    status=tx.status,
+                    financial_transaction_id=tx.financial_transaction_id,
+                    completed_at=tx.decide_at,
+                )
+                for tx in rows
+            ]
 
 
 async def _status_of(reference_id: str, kind: str) -> ProviderStatus:

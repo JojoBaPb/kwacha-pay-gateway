@@ -1,13 +1,16 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, WriteOnlyMapped, mapped_column, relationship
@@ -265,3 +268,44 @@ class Refund(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     payment: Mapped[Payment] = relationship(back_populates="refunds", lazy="selectin")
+
+
+# -------------------------------
+# Reconciliation
+# -------------------------------
+class ReconciliationRun(Base):
+    """One comparison of our records with a provider's statement for one day."""
+
+    __tablename__ = "reconciliation_runs"
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(20))
+    day: Mapped[date] = mapped_column(Date)
+    matched: Mapped[int] = mapped_column(Integer, server_default="0")
+    breaks_found: Mapped[int] = mapped_column(Integer, server_default="0")
+    trial_balance_ngwee: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    breaks: Mapped[list["ReconciliationBreak"]] = relationship(
+        back_populates="run", order_by="ReconciliationBreak.id", lazy="selectin"
+    )
+
+
+class ReconciliationBreak(Base):
+    """A difference between our records and the provider's, waiting for a human to resolve."""
+
+    __tablename__ = "reconciliation_breaks"
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
+    run_id: Mapped[int] = mapped_column(BigIntId, ForeignKey("reconciliation_runs.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))  # missing_internally, status_mismatch...
+    provider_reference: Mapped[str] = mapped_column(String(64))
+    our_record: Mapped[str | None] = mapped_column(String(40), nullable=True)  # pay_... / ref_...
+    our_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    provider_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    our_amount_ngwee: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    provider_amount_ngwee: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    resolved: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    resolution_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    run: Mapped[ReconciliationRun] = relationship(back_populates="breaks")

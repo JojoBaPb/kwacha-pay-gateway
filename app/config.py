@@ -1,3 +1,5 @@
+from datetime import date
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -52,6 +54,31 @@ class Settings(BaseSettings):
     mtn_api_key: str = ""
     mtn_target_environment: str = "sandbox"
     mtn_currency: str = "EUR"  # The MTN sandbox only accepts EUR
+
+    # -------------------------------
+    # Settlement (BoZ E-Money Directive 31: pay merchants within 2 business days)
+    # -------------------------------
+    settlement_business_days: int = 2
+    # Zambian public holidays. CONFIRM EACH YEAR against the Government Gazette:
+    # the President can declare extra days, and sources disagree on some dates.
+    public_holidays: list[date] = [
+        date(2026, 1, 1),  # New Year's Day
+        date(2026, 3, 9),  # Women's Day (8 March is a Sunday)
+        date(2026, 3, 12),  # Youth Day
+        date(2026, 4, 3),  # Good Friday
+        date(2026, 4, 4),  # Holy Saturday
+        date(2026, 4, 6),  # Easter Monday
+        date(2026, 4, 28),  # Kenneth Kaunda Day
+        date(2026, 5, 1),  # Labour Day
+        date(2026, 5, 25),  # Africa Freedom Day
+        date(2026, 7, 6),  # Heroes' Day
+        date(2026, 7, 7),  # Unity Day
+        date(2026, 8, 3),  # Farmers' Day
+        date(2026, 8, 13),  # General Election Day (one-off)
+        date(2026, 10, 19),  # National Day of Prayer (18 October is a Sunday)
+        date(2026, 10, 24),  # Independence Day
+        date(2026, 12, 25),  # Christmas Day
+    ]
 
     def check_safe(self) -> None:
         """Refuses to start in production with development defaults."""

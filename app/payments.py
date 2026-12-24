@@ -16,12 +16,11 @@ expired   : nobody answered in time (final)
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import models, outbox, security
+from app import clock, models, outbox, security
 from app.money import Money
 from app.phones import Msisdn
 
@@ -77,7 +76,7 @@ def transition(payment: models.Payment, to_status: str, reason: str | None = Non
     if to_status in (FAILED, EXPIRED):
         payment.failure_reason = reason
     if to_status in FINAL_STATES:
-        payment.completed_at = datetime.now(UTC)
+        payment.completed_at = clock.utcnow()
 
     # 4. Queue the webhook in the same transaction (transactional outbox)
     if to_status in WEBHOOK_STATES:

@@ -204,3 +204,62 @@ class RefundOut(BaseModel):
             created_at=refund.created_at,
             completed_at=refund.completed_at,
         )
+
+
+# -------------------------------
+# Reconciliation
+# -------------------------------
+
+
+class BreakOut(BaseModel):
+    id: int
+    kind: str
+    provider_reference: str
+    our_record: str | None
+    our_status: str | None
+    provider_status: str | None
+    our_amount: int | None
+    provider_amount: int | None
+    resolved: bool
+    resolution_note: str | None
+
+    @classmethod
+    def from_break(cls, item) -> "BreakOut":
+        return cls(
+            id=item.id,
+            kind=item.kind,
+            provider_reference=item.provider_reference,
+            our_record=item.our_record,
+            our_status=item.our_status,
+            provider_status=item.provider_status,
+            our_amount=item.our_amount_ngwee,
+            provider_amount=item.provider_amount_ngwee,
+            resolved=item.resolved,
+            resolution_note=item.resolution_note,
+        )
+
+
+class ReconciliationOut(BaseModel):
+    id: int
+    provider: str
+    day: str
+    matched: int
+    breaks_found: int
+    ledger_balanced: bool
+    breaks: list[BreakOut]
+
+    @classmethod
+    def from_run(cls, run) -> "ReconciliationOut":
+        return cls(
+            id=run.id,
+            provider=run.provider,
+            day=run.day.isoformat(),
+            matched=run.matched,
+            breaks_found=run.breaks_found,
+            ledger_balanced=run.trial_balance_ngwee == 0,
+            breaks=[BreakOut.from_break(b) for b in run.breaks],
+        )
+
+
+class ResolveBreak(BaseModel):
+    note: str = Field(..., min_length=3, max_length=500)
