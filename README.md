@@ -15,9 +15,25 @@ A mobile-money payment gateway for Zambian merchants, built with FastAPI and Pos
 - 📱 **Zambian numbers** – Accepts any common way of typing a mobile number and knows the ZICTA prefix plan (MTN, Airtel, Zamtel, Beeline).
 - 📒 **Double-entry ledger** – Every money movement is a balanced journal entry. Entries are append-only and can never be booked twice.
 - 🚦 **Payment state machine** – `created → pending → succeeded / failed / expired`. One function is the only way to change a status, and every change is recorded as an event.
+- 📲 **Provider simulator + MTN MoMo adapter** – A built-in simulator that behaves like MTN's sandbox (approvals, rejections, timeouts, missing and duplicate callbacks), plus an MTN Collections adapter tested against a fake MTN.
 - 🔁 **Idempotency keys** – Creating a payment needs an `Idempotency-Key`. Retries replay the first answer, so a dropped connection can never charge a customer twice.
 - 🧾 **Fee disclosure** – The fee is quoted and returned the moment a payment is created.
 - 🔑 **Merchant API keys** – Keys are shown once and stored only as HMAC-SHA256 fingerprints. Revoke a key instantly or suspend a merchant.
+
+## 🧪 Test Phone Numbers
+
+The simulator decides what happens from the **last 4 digits** of the customer's number (any prefix: 096, 097, 095...):
+
+| Ends in | What happens |
+|---|---|
+| `0002` | Fails: `NOT_ENOUGH_FUNDS` |
+| `0003` | Customer rejects the prompt: `APPROVAL_REJECTED` |
+| `0004` | Customer never answers: fails after the 5-minute approval window |
+| `0005` | Succeeds, but the callback never arrives (the gateway must poll) |
+| `0006` | Succeeds, and the callback arrives twice (the gateway must de-duplicate) |
+| `0007` | Provider is down (`503`) |
+| `0008` | Fails: `PAYER_NOT_FOUND` |
+| anything else | Succeeds after a few seconds |
 
 ## 📦 Quick Start (Docker)
 

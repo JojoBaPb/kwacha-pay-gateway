@@ -38,6 +38,20 @@ class Settings(BaseSettings):
     # -------------------------------
     default_fee_basis_points: int = 250  # 2.5% per successful payment
 
+    # -------------------------------
+    # Mobile-money providers
+    # -------------------------------
+    provider_mode: str = "simulator"  # "simulator" or "mtn_sandbox"
+    simulator_approval_seconds: int = 3  # How long the simulated customer takes to approve
+
+    # MTN MoMo sandbox (momodeveloper.mtn.com). Only used when PROVIDER_MODE=mtn_sandbox.
+    mtn_base_url: str = "https://sandbox.momodeveloper.mtn.com"
+    mtn_subscription_key: str = ""
+    mtn_api_user: str = ""
+    mtn_api_key: str = ""
+    mtn_target_environment: str = "sandbox"
+    mtn_currency: str = "EUR"  # The MTN sandbox only accepts EUR
+
     def check_safe(self) -> None:
         """Refuses to start in production with development defaults."""
         if self.environment != "production":

@@ -12,6 +12,7 @@ from decimal import Decimal, InvalidOperation
 CURRENCY = "ZMW"  # ISO 4217 code for the Zambian Kwacha
 NGWEE_PER_KWACHA = 100
 BASIS_POINTS = 10_000  # 1 bp = 0.01%, so 250 bp = 2.5%
+TWO_PLACES = Decimal("0.01")
 
 
 class MoneyError(ValueError):
@@ -94,7 +95,8 @@ class Money:
     # Display
     # -------------------------------
     def to_kwacha(self) -> Decimal:
-        return Decimal(self.ngwee) / NGWEE_PER_KWACHA
+        """Kwacha with exactly 2 decimals: Decimal("150.50"), never Decimal("150.5")."""
+        return (Decimal(self.ngwee) / NGWEE_PER_KWACHA).quantize(TWO_PLACES)
 
     def format(self) -> str:
         """Human-readable amount, e.g. K1,234.50 or -K5.00"""

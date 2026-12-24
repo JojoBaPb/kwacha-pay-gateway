@@ -107,3 +107,9 @@ def test_formatting(ngwee, text):
 
 def test_to_kwacha():
     assert Money(15050).to_kwacha() == Decimal("150.50")
+
+
+def test_to_kwacha_always_has_two_decimals():
+    # Providers want "150.50", not "150.5" (found while testing the MTN adapter)
+    assert str(Money(15050).to_kwacha()) == "150.50"
+    assert str(Money(100).to_kwacha()) == "1.00"

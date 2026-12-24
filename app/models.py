@@ -169,3 +169,30 @@ class IdempotencyKey(Base):
     response_body: Mapped[str | None] = mapped_column(Text, nullable=True)
     locked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+# -------------------------------
+# Provider simulator ("pretend this is MTN's database")
+# -------------------------------
+class SimTransaction(Base):
+    """
+    A request-to-pay as the simulated provider sees it. The gateway never reads this
+    table directly: it only talks to the simulator through the provider interface.
+    """
+
+    __tablename__ = "sim_transactions"
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(20))
+    reference_id: Mapped[str] = mapped_column(String(64), unique=True)  # MTN's X-Reference-Id
+    external_id: Mapped[str] = mapped_column(String(64))  # Our payment ID
+    msisdn: Mapped[str] = mapped_column(String(12))
+    amount_ngwee: Mapped[int] = mapped_column(BigInteger)
+    scenario: Mapped[str] = mapped_column(String(30))
+    status: Mapped[str] = mapped_column(String(20))  # PENDING, SUCCESSFUL, FAILED
+    reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    financial_transaction_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    callback_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    callbacks_to_send: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decide_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
