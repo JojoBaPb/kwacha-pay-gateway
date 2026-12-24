@@ -9,6 +9,12 @@ A mobile-money payment gateway for Zambian merchants, built with FastAPI and Pos
 
 > 🚧 Work in progress: this README grows with every stage of the build.
 
+## ✨ Key Features
+
+- 💰 **Kwacha done right** – Every amount is whole ngwee (integers), never floats. Fees use basis points with one documented rounding rule.
+- 📱 **Zambian numbers** – Accepts any common way of typing a mobile number and knows the ZICTA prefix plan (MTN, Airtel, Zamtel, Beeline).
+- 📒 **Double-entry ledger** – Every money movement is a balanced journal entry. Entries are append-only and can never be booked twice.
+
 ## 📦 Quick Start (Docker)
 
 ```bash

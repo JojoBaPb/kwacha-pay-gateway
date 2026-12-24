@@ -20,9 +20,12 @@ from app.database import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 async def fresh_database():
-    """Every test starts with empty tables, so tests can never affect each other."""
+    """
+    Empty tables for one test, so tests can never affect each other.
+    Only tests that touch the database ask for it (pure maths tests stay fast).
+    """
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
@@ -31,7 +34,7 @@ async def fresh_database():
 
 
 @pytest.fixture
-async def client():
+async def client(fresh_database):
     """An HTTP client that talks to the app in memory: no server, no network."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
