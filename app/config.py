@@ -1,4 +1,5 @@
 from datetime import date
+from decimal import Decimal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -34,6 +35,9 @@ class Settings(BaseSettings):
     # -------------------------------
     admin_token: str = "dev-admin-token"  # Protects /v1/admin (change in production)
     secret_pepper: str = "dev-only-change-me"  # Mixed into every key fingerprint, never change it
+    # Fernet keys for personal data at rest. First key encrypts; older keys still decrypt
+    # (rotation). Generate one with: python -c "from app.crypto import new_key; print(new_key())"
+    data_encryption_keys: list[str] = ["l19FFVXsc0n2QEAbWX7sskLnAW50q4n8Ztodx1BlfPk="]  # DEV ONLY
 
     # -------------------------------
     # Merchants
@@ -54,6 +58,14 @@ class Settings(BaseSettings):
     mtn_api_key: str = ""
     mtn_target_environment: str = "sandbox"
     mtn_currency: str = "EUR"  # The MTN sandbox only accepts EUR
+
+    # -------------------------------
+    # Compliance (re-check every figure against current BoZ/FIC rules before real use)
+    # -------------------------------
+    payer_daily_limit_ngwee: int = 2_000_000  # K20,000: Tier 1 wallet daily limit (BoZ 2020)
+    aml_threshold_usd: int = 10_000  # FIC SI 53/2022 reporting threshold
+    usd_to_zmw_rate: Decimal = Decimal("26.00")  # Update daily from the Bank of Zambia rate
+    record_retention_years: int = 10  # FIC + E-Money Directive 40
 
     # -------------------------------
     # Settlement (BoZ E-Money Directive 31: pay merchants within 2 business days)
@@ -88,6 +100,8 @@ class Settings(BaseSettings):
             raise RuntimeError("Production must use PostgreSQL, not SQLite (set DATABASE_URL)")
         if self.admin_token == "dev-admin-token" or self.secret_pepper == "dev-only-change-me":
             raise RuntimeError("Set ADMIN_TOKEN and SECRET_PEPPER to real secrets in production")
+        if "l19FFVXsc0n2QEAbWX7sskLnAW50q4n8Ztodx1BlfPk=" in self.data_encryption_keys:
+            raise RuntimeError("Set DATA_ENCRYPTION_KEYS to your own key in production")
 
 
 # Create a single, reusable instance of the settings

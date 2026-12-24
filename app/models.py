@@ -15,6 +15,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, WriteOnlyMapped, mapped_column, relationship
 
+from app import crypto
 from app.database import Base
 
 # SQLite only auto-numbers a primary key when its type is exactly INTEGER,
@@ -80,6 +81,9 @@ class Merchant(Base):
     name: Mapped[str] = mapped_column(String(200))
     email: Mapped[str] = mapped_column(String(254))
     status: Mapped[str] = mapped_column(String(20), server_default="active")  # active, suspended
+    kyc_tier: Mapped[str] = mapped_column(
+        String(20), server_default="basic"
+    )  # basic, standard, enhanced
     fee_basis_points: Mapped[int] = mapped_column(Integer)  # 250 = 2.5%
     webhook_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     webhook_secret: Mapped[str | None] = mapped_column(String(100), nullable=True)  # whsec_...
@@ -122,7 +126,12 @@ class Payment(Base):
     fee_ngwee: Mapped[int] = mapped_column(BigInteger)  # Quoted (and shown) when created
     currency: Mapped[str] = mapped_column(String(3), server_default="ZMW")
 
-    payer_msisdn: Mapped[str] = mapped_column(String(12))  # 260XXXXXXXXX
+    # Customer's phone: encrypted at rest + a keyed fingerprint for lookups (see app/crypto.py)
+    payer_msisdn_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payer_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    personal_data_erased_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     provider: Mapped[str] = mapped_column(String(20))  # mtn, airtel, zamtel
     merchant_reference: Mapped[str] = mapped_column(String(64))  # The merchant's order number
     description: Mapped[str] = mapped_column(String(128))  # Shown to the customer
@@ -151,6 +160,18 @@ class Payment(Base):
     refunds: Mapped[list["Refund"]] = relationship(
         back_populates="payment", order_by="Refund.id", lazy="selectin"
     )
+
+    @property
+    def payer_msisdn(self) -> str | None:
+        """The phone number in plain text (decrypted only when needed)."""
+        if self.payer_msisdn_encrypted is None:
+            return None  # Erased after the retention period
+        return crypto.decrypt(self.payer_msisdn_encrypted)
+
+    @payer_msisdn.setter
+    def payer_msisdn(self, digits: str) -> None:
+        self.payer_msisdn_encrypted = crypto.encrypt(digits)
+        self.payer_hash = crypto.fingerprint(digits)
 
 
 class PaymentEvent(Base):
@@ -309,3 +330,39 @@ class ReconciliationBreak(Base):
     resolution_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
 
     run: Mapped[ReconciliationRun] = relationship(back_populates="breaks")
+
+
+# -------------------------------
+# Compliance
+# -------------------------------
+class ComplianceFlag(Base):
+    """
+    Something a compliance officer must review (e.g. a possible FIC report).
+    Only the operator sees these: telling the customer or merchant would be "tipping off".
+    """
+
+    __tablename__ = "compliance_flags"
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(40))  # large_transaction, possible_structuring
+    payment_id: Mapped[int] = mapped_column(BigIntId, ForeignKey("payments.id"), index=True)
+    merchant_id: Mapped[int] = mapped_column(BigIntId, ForeignKey("merchants.id"), index=True)
+    payer_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    details: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(20), server_default="open", index=True)
+    review_by: Mapped[date] = mapped_column(Date)  # FIC: report within 3 working days
+    review_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AuditLog(Base):
+    """Who did what, when. Append-only."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
+    actor: Mapped[str] = mapped_column(String(100))  # e.g. "admin"
+    action: Mapped[str] = mapped_column(String(100))  # e.g. "merchant.suspended"
+    target: Mapped[str] = mapped_column(String(100))  # e.g. "mer_..."
+    details: Mapped[str] = mapped_column(Text, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

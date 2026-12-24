@@ -17,7 +17,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import clock, ledger, models, payments
+from app import clock, compliance, ledger, models, payments
 from app.clock import as_utc
 from app.config import settings
 from app.database import SessionLocal
@@ -118,6 +118,7 @@ async def refresh_payment(public_id: str, provider: str | None = None) -> str | 
             payment.provider_receipt = answer.financial_transaction_id
             payments.transition(payment, payments.SUCCEEDED, "provider confirmed")
             await book_payment(db, payment)
+            await compliance.screen(db, payment)  # AML flags, same transaction
         elif answer.status == FAILED:
             payments.transition(payment, payments.FAILED, answer.reason or "FAILED")
         elif clock.utcnow() - as_utc(payment.submitted_at) > GIVE_UP_AFTER:

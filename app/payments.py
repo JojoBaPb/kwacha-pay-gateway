@@ -20,7 +20,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import clock, models, outbox, security
+from app import clock, compliance, crypto, models, outbox, security
 from app.money import Money
 from app.phones import Msisdn
 
@@ -120,9 +120,16 @@ async def create_payment(
     provider: str | None = None,
 ) -> models.Payment:
     """
-    Adds a new payment in the "created" state with its fee already quoted.
+    Checks the limits, then adds a new payment in the "created" state with its fee quoted.
     Doesn't commit: the caller commits it together with the idempotency record.
     """
+    # 1. Limits (per payment, per customer per day, per merchant per day)
+    try:
+        await compliance.check_limits(db, merchant, amount, crypto.fingerprint(phone.digits))
+    except compliance.LimitExceeded as exc:
+        raise PaymentRejected(str(exc)) from None
+
+    # 2. The payment itself (the phone number is encrypted by the model)
     payment = models.Payment(
         public_id=security.new_public_id("pay"),
         merchant_id=merchant.id,

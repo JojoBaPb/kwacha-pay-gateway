@@ -104,7 +104,7 @@ class PaymentOut(BaseModel):
             amount_display=amount.format(),
             fee_display=fee.format(),
             currency=payment.currency,
-            phone=Msisdn(payment.payer_msisdn).masked(),
+            phone=Msisdn(payment.payer_msisdn).masked() if payment.payer_msisdn else "erased",
             provider=payment.provider,
             reference=payment.merchant_reference,
             description=payment.description,
@@ -263,3 +263,44 @@ class ReconciliationOut(BaseModel):
 
 class ResolveBreak(BaseModel):
     note: str = Field(..., min_length=3, max_length=500)
+
+
+# -------------------------------
+# Compliance
+# -------------------------------
+
+
+class KycTierIn(BaseModel):
+    tier: str = Field(..., pattern="^(basic|standard|enhanced)$")
+
+
+class FlagOut(BaseModel):
+    id: int
+    kind: str
+    payment_id: int
+    details: str
+    status: str
+    review_by: str
+    review_note: str | None
+
+    @classmethod
+    def from_flag(cls, flag) -> "FlagOut":
+        return cls(
+            id=flag.id,
+            kind=flag.kind,
+            payment_id=flag.payment_id,
+            details=flag.details,
+            status=flag.status,
+            review_by=flag.review_by.isoformat(),
+            review_note=flag.review_note,
+        )
+
+
+class CloseFlag(BaseModel):
+    note: str = Field(..., min_length=3, max_length=500, examples=["Reported to FIC, ref 123"])
+
+
+class DataSubjectRequest(BaseModel):
+    """The phone number goes in the BODY, never in the URL (URLs end up in logs)."""
+
+    phone: str
